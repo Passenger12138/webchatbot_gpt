@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI 问答系统</title>
+  <script>
+    (function() {
+      var stored = localStorage.getItem('app-theme');
+      var dark = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var theme = stored === 'dark' || (stored !== 'light' && dark) ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <style>
+    :root {
+      --bg-page: #fff;
+      --bg-sidebar: #fafafa;
+      --text-primary: #111;
+      --text-secondary: #666;
+      --border: #eee;
+      --bubble-user: #e3f2fd;
+      --bubble-assistant: #f5f5f5;
+      --input-bg: #fff;
+      --input-border: #ccc;
+      --btn-primary-bg: #333;
+      --btn-primary-text: #fff;
+      --btn-secondary-bg: #666;
+      --list-hover: #f0f0f0;
+      --list-active: #e3f2fd;
+      --status-ok: #0a0;
+      --status-err: #c00;
+      --placeholder: #999;
+      --toast-bg: #333;
+      --toast-text: #fff;
+      --file-chip-bg: #f0f4f8;
+      --file-chip-border: #e0e6ed;
+      --file-chip-icon: #5a7ea6;
+      --file-chip-btn-bg: #d0d7de;
+      --file-chip-btn-text: #57606a;
+      --cursor-blink: #666;
+      --empty-hint: #999;
+    }
+    [data-theme="dark"] {
+      --bg-page: #1a1a1a;
+      --bg-sidebar: #18181b;
+      --text-primary: #e4e4e7;
+      --text-secondary: #a1a1aa;
+      --border: #27272a;
+      --bubble-user: #1e3a5f;
+      --bubble-assistant: #27272a;
+      --input-bg: #27272a;
+      --input-border: #3f3f46;
+      --btn-primary-bg: #e4e4e7;
+      --btn-primary-text: #18181b;
+      --btn-secondary-bg: #3f3f46;
+      --list-hover: #27272a;
+      --list-active: #1e3a5f;
+      --status-ok: #4ade80;
+      --status-err: #f87171;
+      --placeholder: #71717a;
+      --toast-bg: #e4e4e7;
+      --toast-text: #18181b;
+      --file-chip-bg: #27272a;
+      --file-chip-border: #3f3f46;
+      --file-chip-icon: #818cf8;
+      --file-chip-btn-bg: #3f3f46;
+      --file-chip-btn-text: #a1a1aa;
+      --cursor-blink: #a1a1aa;
+      --empty-hint: #71717a;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg-page); color: var(--text-primary); }
+    #app { display: flex; height: 100vh; }
+    .sidebar {
+      width: 240px; border-right: 1px solid var(--border); padding: 12px; overflow-y: auto; background: var(--bg-sidebar);
+    }
+    .sidebar-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+    .theme-toggle {
+      width: 36px; height: 36px; padding: 0; border: none; border-radius: 8px; background: var(--list-hover); color: var(--text-primary);
+      cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .theme-toggle:hover { background: var(--list-active); }
+    .main { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--bg-page); }
+    .chat-area { flex: 1; overflow-y: auto; padding: 16px; background: var(--bg-page); }
+    .input-row { padding: 12px; border-top: 1px solid var(--border); display: flex; gap: 8px; background: var(--bg-page); }
+    .input-row input {
+      flex: 1; padding: 8px 12px; border: 1px solid var(--input-border); border-radius: 6px;
+      background: var(--input-bg); color: var(--text-primary);
+    }
+    .input-row input::placeholder { color: var(--placeholder); }
+    .input-row button { padding: 8px 16px; background: var(--btn-primary-bg); color: var(--btn-primary-text); border: none; border-radius: 6px; cursor: pointer; }
+    .input-row .btn-icon { padding: 8px 12px; min-width: 44px; }
+    .input-row .btn-icon.listening { background: var(--status-err); color: #fff; }
+    .input-row .btn-icon.speaking { background: var(--status-ok); color: #fff; }
+    .input-row-tools { padding: 4px 12px; border-top: none; }
+    .tool-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); cursor: pointer; }
+    .tool-toggle input { margin: 0; }
+    .msg .tool-source { font-size: 11px; color: var(--text-secondary); margin-top: 6px; }
+    .status { font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
+    .status.ok { color: var(--status-ok); }
+    .status.err { color: var(--status-err); }
+    .msg { margin: 8px 0; padding: 10px 12px; border-radius: 8px; max-width: 85%; }
+    .msg.user { background: var(--bubble-user); margin-left: 0; margin-right: auto; color: var(--text-primary); }
+    .msg.assistant { background: var(--bubble-assistant); margin-left: auto; margin-right: 0; color: var(--text-primary); }
+    .msg .role { font-size: 11px; color: var(--text-secondary); margin-bottom: 4px; }
+    .msg .content { white-space: pre-wrap; word-break: break-word; }
+    .session-list { list-style: none; padding: 0; margin: 0; }
+    .session-list li { padding: 8px 10px; cursor: pointer; border-radius: 6px; margin-bottom: 4px; font-size: 13px; color: var(--text-primary); }
+    .session-list li:hover { background: var(--list-hover); }
+    .session-list li.active { background: var(--list-active); }
+    .btn-new { width: 100%; padding: 8px; margin-bottom: 12px; background: var(--btn-primary-bg); color: var(--btn-primary-text); border: none; border-radius: 6px; cursor: pointer; }
+    .upload-row { padding: 8px 12px; border-top: 1px solid var(--border); display: flex; align-items: center; gap: 8px; background: var(--bg-page); }
+    .upload-row input[type="file"] { display: none; }
+    .upload-row .btn-upload { padding: 6px 12px; background: var(--btn-secondary-bg); color: #fff; border: none; border-radius: 6px; cursor: pointer; font-size: 13px; }
+    .upload-row .upload-tip { font-size: 12px; color: var(--placeholder); }
+    .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); padding: 10px 16px; border-radius: 8px; background: var(--toast-bg); color: var(--toast-text); font-size: 13px; z-index: 100; }
+    .toast.err { background: var(--status-err); color: #fff; }
+    .file-chips { padding: 8px 12px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-height: 40px; background: var(--bg-page); }
+    .file-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; background: var(--file-chip-bg); border: 1px solid var(--file-chip-border); border-radius: 8px; font-size: 12px; max-width: 180px; color: var(--text-primary); }
+    .file-chip .file-icon { width: 20px; height: 20px; flex-shrink: 0; color: var(--file-chip-icon); }
+    .file-chip .file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .file-chip .btn-remove { width: 18px; height: 18px; padding: 0; border: none; background: var(--file-chip-btn-bg); color: var(--file-chip-btn-text); border-radius: 50%; cursor: pointer; font-size: 14px; line-height: 1; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+    .file-chip .btn-remove:hover { background: #cf2222; color: #fff; }
+    .msg.streaming .content::after { content: '▋'; animation: blink 0.8s step-end infinite; color: var(--cursor-blink); }
+    .empty-hint { color: var(--empty-hint); margin: 0; }
+    .flow-steps { margin-top: 12px; padding: 10px; background: var(--bg-page); border: 1px solid var(--border); border-radius: 8px; font-size: 12px; color: var(--text-secondary); }
+    .flow-steps .flow-title { font-weight: 600; color: var(--text-primary); margin-bottom: 8px; }
+    .flow-step { margin: 8px 0; padding-left: 8px; border-left: 3px solid var(--border); }
+    .flow-step .step-num { font-weight: 600; color: var(--text-primary); }
+    .flow-step .step-body { white-space: pre-wrap; word-break: break-word; margin-top: 2px; }
+    .flow-step.tool-result .step-body { max-height: 120px; overflow-y: auto; }
+    @keyframes blink { 50% { opacity: 0; } }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <div class="status" :class="healthOk ? 'ok' : 'err'">
+          {{ healthMessage }}
+        </div>
+        <button type="button" class="theme-toggle" @click="toggleTheme" :title="isDark ? '切换为浅色' : '切换为深色'">
+          <svg v-if="isDark" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+          <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+      </div>
+      <button class="btn-new" @click="newSession">新建会话</button>
+      <ul class="session-list">
+        <li v-for="s in sessions" :key="s.id" :class="{ active: s.id === sessionId }" @click="loadSession(s.id)">
+          {{ s.title || '未命名' }}
+        </li>
+      </ul>
+    </aside>
+    <main class="main">
+      <div class="chat-area" ref="chatArea">
+        <template v-if="messages.length === 0">
+          <p class="empty-hint">输入消息并发送，多轮对话将显示在此处。</p>
+        </template>
+        <div v-for="(m, i) in messages" :key="i" class="msg" :class="[m.role, { streaming: m.streaming }]">
+          <div class="role">{{ m.role === 'user' ? '我' : 'AI' }}</div>
+          <div class="content">{{ m.streaming && !m.content ? (m.toolHint || '正在思考...') : m.content }}</div>
+          <div v-if="m.tools_used && m.tools_used.length" class="tool-source">来源：{{ formatToolsUsed(m.tools_used) }}</div>
+          <div v-if="m.flowSteps && m.flowSteps.length && !m.streaming" class="flow-steps">
+            <div class="flow-title">工具调用流程</div>
+            <div v-for="(step, si) in formatFlowSteps(m.flowSteps)" :key="si" class="flow-step" :class="step.type">
+              <div class="step-num">{{ step.num }}. {{ step.label }}</div>
+              <div class="step-body">{{ step.body }}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="upload-row">
+        <button type="button" class="btn-upload" @click="triggerUpload">上传文档</button>
+        <input ref="fileInput" type="file" accept=".txt,.md,.pdf" multiple @change="onFileSelected" />
+        <span class="upload-tip">支持 txt / md / pdf，后续问答将基于文档内容</span>
+      </div>
+      <div v-if="sessionFiles.length" class="file-chips">
+        <div v-for="f in sessionFiles" :key="f.filename" class="file-chip">
+          <svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          <span class="file-name" :title="f.filename">{{ f.filename }}</span>
+          <button type="button" class="btn-remove" @click="removeFile(f.filename)" title="移除">×</button>
+        </div>
+      </div>
+      <div class="input-row input-row-tools">
+        <label class="tool-toggle" :title="useTools ? '已启用：可自动搜索或计算' : '启用后 AI 可调用搜索、计算器'">
+          <input type="checkbox" v-model="useTools" />
+          <span>使用工具（搜索/计算）</span>
+        </label>
+      </div>
+      <div class="input-row">
+        <button v-if="voiceInputSupported" type="button" class="btn-icon" :class="{ listening: listening }" :title="listening ? '点击停止' : '语音输入（中文）'" @click="toggleVoiceInput">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+        </button>
+        <input v-model="inputText" type="text" placeholder="输入消息" @keydown.enter="send" />
+        <button @click="send" :disabled="sending">发送</button>
+        <button v-if="voiceOutputSupported" type="button" class="btn-icon" :class="{ speaking: speaking }" :title="speaking ? '停止朗读' : '朗读最后一条 AI 回复'" @click="toggleVoiceOutput">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+        </button>
+      </div>
+    </main>
+    <div v-if="toast" class="toast" :class="{ err: toastErr }">{{ toast }}</div>
+  </div>
+  <script>
+    const { createApp } = Vue;
+    createApp({
+      data() {
+        return {
+          healthMessage: '检测中...',
+          healthOk: false,
+          sessionId: null,
+          sessions: [],
+          inputText: '',
+          messages: [],
+          sending: false,
+          toast: '',
+          toastErr: false,
+          sessionFiles: [],
+          theme: null,
+          systemDark: false,
+          listening: false,
+          speaking: false,
+          voiceInputSupported: false,
+          voiceOutputSupported: false,
+          _recognition: null,
+          _synth: null,
+          useTools: false
+        };
+      },
+      computed: {
+        isDark() {
+          if (this.theme === 'dark') return true;
+          if (this.theme === 'light') return false;
+          return this.systemDark;
+        }
+      },
+      mounted() {
+        this.initTheme();
+        this.checkHealth();
+        this.sessionId = 's-' + Date.now();
+        this.fetchSessions();
+        this.fetchSessionFiles();
+        this.initVoice();
+      },
+      methods: {
+        initTheme() {
+          var stored = localStorage.getItem('app-theme');
+          this.theme = stored === 'dark' || stored === 'light' ? stored : null;
+          var mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+          this.systemDark = mq ? mq.matches : false;
+          var effective = this.theme === 'dark' || (this.theme !== 'light' && this.systemDark) ? 'dark' : 'light';
+          document.documentElement.setAttribute('data-theme', effective);
+          if (mq) {
+            var self = this;
+            mq.addEventListener('change', function(e) {
+              self.systemDark = e.matches;
+              if (self.theme !== null) return;
+              document.documentElement.setAttribute('data-theme', e.matches ? 'dark' : 'light');
+            });
+          }
+        },
+        toggleTheme() {
+          var next = this.isDark ? 'light' : 'dark';
+          this.theme = next;
+          localStorage.setItem('app-theme', next);
+          document.documentElement.setAttribute('data-theme', next);
+        },
+        initVoice() {
+          var SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+          this.voiceInputSupported = !!SpeechRecognition;
+          this.voiceOutputSupported = !!window.speechSynthesis;
+          if (SpeechRecognition) {
+            this._recognition = new SpeechRecognition();
+            this._recognition.continuous = false;
+            this._recognition.interimResults = false;
+            this._recognition.lang = 'zh-CN';
+            var self = this;
+            this._recognition.onresult = function(e) {
+              var t = (e.results[e.results.length - 1] || {})[0];
+              var transcript = t ? t.transcript : '';
+              if (transcript) {
+                self.inputText = (self.inputText ? self.inputText + ' ' : '') + transcript;
+                self.showToast('已填充识别结果，可编辑后发送');
+              }
+            };
+            this._recognition.onend = function() { self.listening = false; };
+            this._recognition.onerror = function() {
+              self.listening = false;
+              self.showToast('语音识别未就绪或未授权麦克风，请使用 Chrome/Edge', true);
+            };
+          }
+          this._synth = window.speechSynthesis;
+        },
+        toggleVoiceInput() {
+          if (!this._recognition) return;
+          if (this.listening) {
+            this._recognition.stop();
+            this.listening = false;
+          } else {
+            this.listening = true;
+            this._recognition.start();
+            this.showToast('请说话…（中文）');
+          }
+        },
+        toggleVoiceOutput() {
+          if (!this._synth) return;
+          if (this.speaking) {
+            this._synth.cancel();
+            this.speaking = false;
+            return;
+          }
+          var lastAssistant = this.messages.filter(function(m) { return m.role === 'assistant'; }).pop();
+          var text = lastAssistant ? (lastAssistant.content || '').trim() : '';
+          if (!text) {
+            this.showToast('暂无 AI 回复可朗读', true);
+            return;
+          }
+          this._synth.cancel();
+          var u = new SpeechSynthesisUtterance(text);
+          u.lang = 'zh-CN';
+          u.rate = 1;
+          u.volume = 1;
+          var self = this;
+          u.onstart = function() { self.speaking = true; };
+          u.onend = u.onerror = function() { self.speaking = false; };
+          this._synth.speak(u);
+        },
+        async checkHealth() {
+          try {
+            const base = window.location.origin;
+            const res = await fetch(base + '/health');
+            const data = await res.json();
+            this.healthOk = data.status === 'ok';
+            this.healthMessage = data.status === 'ok' ? '后端状态：正常' : '后端状态：异常';
+          } catch (e) {
+            this.healthOk = false;
+            this.healthMessage = '后端未连接，请先启动：uvicorn main:app --host 0.0.0.0 --port 8000';
+          }
+        },
+        async fetchSessions() {
+          try {
+            const base = window.location.origin;
+            const res = await fetch(base + '/sessions');
+            const list = await res.json();
+            this.sessions = Array.isArray(list) ? list : [];
+          } catch (e) {
+            this.sessions = [];
+          }
+        },
+        newSession() {
+          this.sessionId = 's-' + Date.now();
+          this.messages = [];
+          this.sessionFiles = [];
+        },
+        async fetchSessionFiles() {
+          if (!this.sessionId) {
+            this.sessionFiles = [];
+            return;
+          }
+          try {
+            const base = window.location.origin;
+            const res = await fetch(base + '/sessions/' + encodeURIComponent(this.sessionId) + '/files');
+            const data = await res.json();
+            this.sessionFiles = (data.files || []).map(f => typeof f === 'string' ? { filename: f } : { filename: f.filename || f });
+          } catch (e) {
+            this.sessionFiles = [];
+          }
+        },
+        async loadSession(id) {
+          this.sessionId = id;
+          try {
+            const base = window.location.origin;
+            const res = await fetch(base + '/sessions/' + encodeURIComponent(id) + '/messages');
+            const data = await res.json();
+            this.messages = (data.messages || []).map(m => ({ role: m.role, content: m.content }));
+          } catch (e) {
+            this.messages = [];
+          }
+          await this.fetchSessionFiles();
+          this.$nextTick(() => this.scrollChat());
+        },
+        formatToolsUsed(arr) {
+          var names = { web_search: '网页搜索', calculator: '计算器' };
+          return (arr || []).map(function(t) { return names[t] || t; }).join('、');
+        },
+        formatFlowSteps(steps) {
+          if (!steps || !steps.length) return [];
+          var list = [];
+          var num = 0;
+          var hasToolCalls = steps.some(function(s) { return s.type === 'tool_result'; });
+          for (var i = 0; i < steps.length; i++) {
+            var s = steps[i];
+            if (s.type === 'model') {
+              num++;
+              var isLast = i === steps.length - 1;
+              var label = isLast && hasToolCalls
+                ? '信息传递给模型，模型回复（第' + (s.round || 0) + '轮）【最终回复】'
+                : '模型回复（第' + (s.round || 0) + '轮）';
+              var parts = [];
+              if (s.content) parts.push(s.content);
+              if (s.tool_calls && s.tool_calls.length) {
+                var tcStr = s.tool_calls.map(function(tc) {
+                  return tc.name + '(' + (tc.arguments || '') + ')';
+                }).join('、');
+                parts.push('调用工具：' + tcStr);
+              }
+              list.push({ num: num, type: 'model', label: label, body: parts.join('\n') || '（无内容）' });
+            } else if (s.type === 'tool_result') {
+              num++;
+              var toolLabel = s.tool_name === 'web_search' ? '网页搜索' : (s.tool_name === 'calculator' ? '计算器' : s.tool_name);
+              list.push({
+                num: num,
+                type: 'tool-result',
+                label: '工具执行 ' + toolLabel + '，返回结果',
+                body: (s.result || '').trim() || '（无返回）'
+              });
+            }
+          }
+          return list;
+        },
+        async send() {
+          const text = (this.inputText || '').trim();
+          if (!text || this.sending) return;
+          this.inputText = '';
+          this.messages.push({ role: 'user', content: text });
+          var toolHint = '正在思考...';
+          if (this.useTools) toolHint = '正在处理（可能使用搜索或计算）...';
+          this.messages.push({ role: 'assistant', content: '', streaming: true, toolHint: toolHint });
+          this.sending = true;
+          this.$nextTick(() => this.scrollChat());
+          const base = window.location.origin;
+          const lastMsg = () => this.messages[this.messages.length - 1];
+          try {
+            if (this.useTools) {
+              var res = await fetch(base + '/chat', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ session_id: this.sessionId, user_message: text })
+              });
+              var data = await res.json().catch(() => ({}));
+              lastMsg().content = res.ok && data.ai_message != null ? data.ai_message : (data.detail || data.message || '服务返回错误，请稍后重试。');
+              lastMsg().streaming = false;
+              if (data.tools_used && data.tools_used.length) lastMsg().tools_used = data.tools_used;
+              if (data.steps && data.steps.length) lastMsg().flowSteps = data.steps;
+            } else {
+              var res = await fetch(base + '/chat/stream', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ session_id: this.sessionId, user_message: text })
+              });
+              var contentType = res.headers.get('content-type') || '';
+              if (res.ok && contentType.includes('text/event-stream')) {
+                var reader = res.body.getReader();
+                var decoder = new TextDecoder();
+                var buffer = '';
+                while (true) {
+                  var _v = await reader.read();
+                  if (_v.done) break;
+                  buffer += decoder.decode(_v.value, { stream: true });
+                  var lines = buffer.split('\n');
+                  buffer = lines.pop() || '';
+                  for (var i = 0; i < lines.length; i++) {
+                    var line = lines[i];
+                    if (line.startsWith('data: ')) {
+                      try {
+                        var obj = JSON.parse(line.slice(6));
+                        if (obj.content != null) {
+                          lastMsg().content += obj.content;
+                          this.$nextTick(() => this.scrollChat());
+                        }
+                      } catch (_) {}
+                    }
+                  }
+                }
+                lastMsg().streaming = false;
+                if (!lastMsg().content) lastMsg().content = '（无回复内容）';
+              } else {
+                var data = await res.json().catch(() => ({}));
+                lastMsg().content = res.ok && data.ai_message != null ? data.ai_message : (data.detail || data.message || '服务返回错误，请稍后重试。');
+                lastMsg().streaming = false;
+              }
+            }
+            await this.fetchSessions();
+          } catch (e) {
+            lastMsg().content = '请求失败：' + (e.message || '网络错误');
+            lastMsg().streaming = false;
+          }
+          this.sending = false;
+          this.$nextTick(() => this.scrollChat());
+        },
+        scrollChat() {
+          const el = this.$refs.chatArea;
+          if (el) el.scrollTop = el.scrollHeight;
+        },
+        triggerUpload() {
+          this.$refs.fileInput && this.$refs.fileInput.click();
+        },
+        async onFileSelected(e) {
+          const files = e.target.files;
+          if (!files || !files.length) return;
+          if (!this.sessionId) {
+            this.showToast('请先新建或选择一个会话', true);
+            return;
+          }
+          const formData = new FormData();
+          for (let i = 0; i < files.length; i++) formData.append('files', files[i]);
+          e.target.value = '';
+          try {
+            const base = window.location.origin;
+            const res = await fetch(base + '/sessions/' + encodeURIComponent(this.sessionId) + '/files', {
+              method: 'POST',
+              body: formData
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.uploaded && data.uploaded.length) {
+              await this.fetchSessionFiles();
+              var msg = '上传成功：' + data.uploaded.join('、');
+              if (data.rag_enabled) msg += '，已启用智能检索';
+              this.showToast(msg);
+              if (data.rag_error) this.showToast('RAG 未就绪：' + data.rag_error, true);
+            } else {
+              this.showToast(data.detail || '上传失败', true);
+            }
+          } catch (err) {
+            this.showToast('上传失败：' + (err.message || '网络错误'), true);
+          }
+        },
+        async removeFile(filename) {
+          if (!this.sessionId) return;
+          try {
+            const base = window.location.origin;
+            const res = await fetch(base + '/sessions/' + encodeURIComponent(this.sessionId) + '/files?filename=' + encodeURIComponent(filename), { method: 'DELETE' });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok) {
+              this.sessionFiles = this.sessionFiles.filter(f => f.filename !== filename);
+              this.showToast('已移除：' + filename);
+              if (data.rag_error) this.showToast('RAG 索引重建失败：' + data.rag_error, true);
+            } else {
+              this.showToast(data.detail || '移除失败', true);
+            }
+          } catch (e) {
+            this.showToast('移除失败', true);
+          }
+        },
+        showToast(msg, isErr) {
+          this.toast = msg;
+          this.toastErr = !!isErr;
+          setTimeout(() => { this.toast = ''; this.toastErr = false; }, 3000);
+        }
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>
